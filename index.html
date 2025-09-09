@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+  <link rel="icon" href="photo_2025-09-08_07-25-39.jpg">
+<head>
+<meta charset="UTF-8">
+<title>Clean the Park 🌳🗑️</title>
+<style>
+body {
+  margin: 0;
+  font-family: 'Poppins', sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  overflow: hidden;
+  color: #fff;
+}
+
+#game {
+  position: relative;
+  width: 100%;
+  max-width:none;
+  height: 100vh;
+  border-radius:0;
+  background: linear-gradient(145deg, #57c95b, #338837);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+  overflow: hidden;
+}
+
+#message {
+  position: absolute;
+  top: 20px;
+  width: 100%;
+  text-align: center;
+  font-size: 22px;
+  font-weight: bold;
+  text-shadow: 2px 2px 6px rgba(0,0,0,0.4);
+}
+
+#bin {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 80px;
+  height: 80px;
+  background: #333;
+  border-radius: 12px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  box-shadow: inset 0 0 15px rgba(0,0,0,0.6);
+  transition: transform 0.2s;
+}
+
+.bin-animate{
+  transform: translateX(-50%) scale(1.2);
+  transition: transform 0.2s;
+}
+
+@keyframes wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-8deg); }
+  75% { transform: rotate(8deg); }
+}
+.wiggle { animation: wiggle 0.5s infinite alternate; }
+
+#bin:hover {
+  transform: translateX(-50%) scale(1.05);
+  background: #444;
+}
+
+.trash {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  background: #ffeb3b;
+  border-radius: 8px;
+  cursor: grab;
+  box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+  transition: transform 0.2s;
+}
+
+.trash:active { cursor: grabbing; transform: scale(1.1); }
+
+button {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  padding: 10px 18px;
+  background: #ff5722;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+  margin-left: 5px;
+  transition: background 0.3s;
+}
+
+button:hover { background: #e64a19; }
+</style>
+</head>
+<body>
+<div id="game">
+  <h1>Clean the Park! 🌳🗑️</h1>
+  <div id="bin">🗑️</div>
+  <div id="level">Level: 1</div>
+  <div id="score">Score: 0</div>
+  <div id="timer">Time: 30</div>
+  <div id="recycled">Recycled: 0</div>
+  <div id="message">Click anywhere to start!</div>
+  <button id="stopBtn">Stop Game</button>
+  <button id="resumeBtn">Resume Game</button>
+  <div id="paw">🐾</div>
+</div>
+
+<script>
+const game = document.getElementById("game");
+const bin = document.getElementById("bin");
+const levelEl = document.getElementById("level");
+const scoreEl = document.getElementById("score");
+const timerEl = document.getElementById("timer");
+const recycledEl = document.getElementById("recycled");
+const messageEl = document.getElementById("message");
+const stopBtn = document.getElementById("stopBtn");
+const resumeBtn = document.getElementById("resumeBtn");
+const paw = document.getElementById("paw");
+
+const trashTypes = ["🍌","🍕","💩","🥑","🤡","🥤","🍔","🍎","🍩"];
+
+let state = {
+  level: 1,
+  score: 0,
+  recycled: 0,
+  trash: [],
+  running: false,
+  mouse: {x:0,y:0},
+  animationId: null,
+  timerId: null,
+  nextLevelTimeout: null,
+  timeLeft: 30,
+  musicStarted: false
+};
+
+// --- Sounds ---
+const Sounds = {
+  gamestart: new Audio("gamestart.wav"),
+  drop: new Audio("drop.wav"),
+  level: new Audio("level.wav"),
+  music: new Audio("bg-music.wav")
+};
+Sounds.music.loop = true;
+
+function playSound(name){
+  if(Sounds[name]){
+    const snd = Sounds[name].cloneNode();
+    snd.load();
+    snd.play().catch(e=>console.log("Sound play error:", e));
+  }
+}
+function playMusic(){
+  if(!state.musicStarted){
+    Sounds.music.play().catch(e=>console.log("Music error:", e));
+    state.musicStarted = true;
+  }
+}
+
+function rand(min,max){ return Math.random()*(max-min)+min; }
+function distance(x1,y1,x2,y2){ return Math.hypot(x2-x1,y2-y1); }
+
+function createTrash(num){
+  for(let i=0;i<num;i++){
+    const el = document.createElement("div");
+    el.className="trash";
+    const emoji = trashTypes[Math.floor(Math.random()*trashTypes.length)];
+    el.textContent = emoji;
+
+    const maxSize = Math.max(28, 48 - state.level * 3);
+    const minSize = Math.max(18, 24 - state.level * 2);
+    const size = rand(minSize, maxSize);
+    el.style.fontSize = size+"px";
+    game.appendChild(el);
+
+    const speedFactor = 1 + state.level * 0.35;
+
+    let t = {
+      el,
+      x: rand(50, window.innerWidth-100),
+      y: rand(150, window.innerHeight-100),
+      vx: rand(-0.3,0.3) * speedFactor,
+      vy: rand(-0.3,0.3) * speedFactor,
+      size
+    };
+
+    el.style.left = t.x+"px";
+    el.style.top = t.y+"px";
+
+    el.draggable = true;
+    el.addEventListener("dragstart",(e)=>{
+      e.dataTransfer.setData("text/plain",state.trash.indexOf(t));
+    });
+
+    if(Math.random()<0.3){ el.classList.add("wiggle"); }
+
+    state.trash.push(t);
+  }
+}
+
+function moveTrash(){
+  if(!state.running) return;
+
+  state.trash.forEach(t=>{
+    t.x += t.vx;
+    t.y += t.vy;
+
+    if(t.x<0||t.x>window.innerWidth-40) t.vx*=-1;
+    if(t.y<100||t.y>window.innerHeight-40) t.vy*=-1;
+
+    let d = distance(t.x,t.y,state.mouse.x,state.mouse.y);
+    if(d<150){
+      let dx = t.x-state.mouse.x;
+      let dy = t.y-state.mouse.y;
+      t.vx += dx/d*0.05;
+      t.vy += dy/d*0.05;
+    }
+
+    t.vx = Math.max(-1.5, Math.min(1.5, t.vx));
+    t.vy = Math.max(-1.5, Math.min(1.5, t.vy));
+
+    t.el.style.left = t.x+"px";
+    t.el.style.top = t.y+"px";
+  });
+
+  if(Math.random()<0.002){ triggerChaos(); }
+
+  state.animationId = requestAnimationFrame(moveTrash);
+}
+
+function startTimer(){
+  clearInterval(state.timerId);
+  state.timeLeft = Math.max(10, 30 - (state.level-1)*2);
+  timerEl.textContent = `Time: ${state.timeLeft}`;
+  state.timerId = setInterval(()=>{
+    if(!state.running) return;
+    state.timeLeft--;
+    timerEl.textContent = `Time: ${state.timeLeft}`;
+    if(state.timeLeft <= 0){
+      stopGame(`Time's up! Level reached: ${state.level}, Score: ${state.score}, Recycled: ${state.recycled}`);
+    }
+  }, 1000);
+}
+
+function stopGame(msg){
+  state.running = false;
+  cancelAnimationFrame(state.animationId);
+  clearInterval(state.timerId);
+  if(state.nextLevelTimeout){
+    clearTimeout(state.nextLevelTimeout);
+    state.nextLevelTimeout = null;
+  }
+  messageEl.textContent = msg || `Game stopped! Level: ${state.level}, Score: ${state.score}, Recycled: ${state.recycled}`;
+}
+
+function resumeGame(){
+  if(!state.running){
+    state.running = true;
+    messageEl.textContent = `Level ${state.level} – Drag trash to the bin!`;
+    moveTrash();
+    startTimer();
+  }
+}
+
+// --- Bin drop---
+bin.addEventListener("dragover", e=> e.preventDefault());
+bin.addEventListener("drop", e=>{
+  if(!state.running) return;
+  let idx = e.dataTransfer.getData("text/plain");
+  let t = state.trash[idx];
+  if(t){ handleTrashDrop(t); }
+});
+
+// --- Handle trash dropped in bin ---
+function handleTrashDrop(t){
+  playSound("drop");
+  bin.classList.add("bin-animate");
+  setTimeout(()=>bin.classList.remove("bin-animate"),200);
+
+  t.el.remove();
+  const idx = state.trash.indexOf(t);
+  if (idx > -1) state.trash.splice(idx,1);
+
+  state.score += (t.size>36 ? 2 : 1);
+  state.recycled++;
+  scoreEl.textContent = "Score: "+state.score;
+  recycledEl.textContent = "Recycled: "+state.recycled;
+
+  if(state.trash.length===0){
+    state.level++;
+    playSound("level");
+    levelEl.textContent = "Level: "+state.level;
+    messageEl.textContent = "Level up! New trash incoming...";
+
+    state.trash.forEach(t => {
+      t.vx *= 1.2;
+      t.vy *= 1.2;
+    });
+
+    state.nextLevelTimeout = setTimeout(()=>{
+      if(state.running){
+        createTrash(3+state.level);
+        messageEl.textContent = `Level ${state.level} – Clean faster!`;
+        startTimer();
+      }
+      state.nextLevelTimeout = null;
+    },1500);
+  }
+}
+
+// --- Chaos event ---
+function triggerChaos(){
+  paw.style.left = rand(50, window.innerWidth-100)+"px";
+  paw.style.top = rand(100, window.innerHeight-100)+"px";
+  paw.style.display="block";
+  setTimeout(()=>paw.style.display="none",800);
+
+  state.trash.forEach(t=>{
+    t.x = rand(50, window.innerWidth-100);
+    t.y = rand(150, window.innerHeight-100);
+  });
+}
+
+// --- Game start ---
+game.addEventListener("click", ()=>{
+  if(!state.running && state.trash.length === 0){
+    state.running = true;
+    playSound("gamestart");
+    playMusic();
+    messageEl.textContent = `Level ${state.level} – Drag trash to the bin!`;
+    createTrash(3);
+    moveTrash();
+    startTimer();
+  }
+});
+
+// --- Stop & Resume ---
+stopBtn.addEventListener("click", () => stopGame());
+resumeBtn.addEventListener("click", resumeGame);
+
+document.addEventListener("mousemove", e=>{
+  state.mouse.x = e.clientX;
+  state.mouse.y = e.clientY;
+});
+
+// --- Mobile touch support ---
+let draggingTrash = null;
+
+game.addEventListener("touchstart", e => {
+  if (!state.running) return;
+  const touch = e.touches[0];
+  const target = document.elementFromPoint(touch.clientX, touch.clientY);
+  if (target && target.classList.contains("trash")) {
+    draggingTrash = state.trash.find(t => t.el === target);
+  }
+});
+
+game.addEventListener("touchmove", e => {
+  if (draggingTrash) {
+    const touch = e.touches[0];
+    draggingTrash.x = touch.clientX - 20;
+    draggingTrash.y = touch.clientY - 20;
+    draggingTrash.el.style.left = draggingTrash.x + "px";
+    draggingTrash.el.style.top = draggingTrash.y + "px";
+  }
+});
+
+game.addEventListener("touchend", e => {
+  if (draggingTrash) {
+    const binRect = bin.getBoundingClientRect();
+    const trashRect = draggingTrash.el.getBoundingClientRect();
+    if (
+      trashRect.left < binRect.right &&
+      trashRect.right > binRect.left &&
+      trashRect.top < binRect.bottom &&
+      trashRect.bottom > binRect.top
+    ) {
+      handleTrashDrop(draggingTrash);
+    }
+    draggingTrash = null;
+  }
+});
+</script>
+</body>
+</html>
